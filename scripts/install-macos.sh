@@ -181,7 +181,7 @@ if [[ $current == "$brew_label" ]]; then
   unload "$brew_label" || true
 fi
 
-if wait_until 30 serves "$next"; then
+if wait_until 45 serves "$next"; then
   [[ -z $current ]] || rm -f "$agents/$current.plist"
   echo "$version runs on port $port"
   exit
