@@ -58,7 +58,7 @@ func TestModelCatalogConfigRoundTrip(t *testing.T) {
 			if errClear != nil {
 				t.Fatal(errClear)
 			}
-			if !reflect.DeepEqual(cleared.Models, ModelCatalogs{Extra: []registry.ExtraModel{}}) {
+			if !reflect.DeepEqual(cleared.Models, ModelCatalogs{}) {
 				t.Fatalf("cleared sources retained: %+v", cleared.Models)
 			}
 

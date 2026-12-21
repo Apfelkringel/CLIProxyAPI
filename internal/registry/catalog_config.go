@@ -13,7 +13,7 @@ type CatalogSources struct {
 	CodexCatalog string `yaml:"codex-catalog" json:"codex-catalog,omitempty"`
 	DevinCatalog string `yaml:"devin-catalog" json:"devin-catalog,omitempty"`
 	// Extra lists models to add to the general catalog.
-	Extra []ExtraModel `yaml:"extra" json:"extra,omitempty"`
+	Extra []ExtraModel `yaml:"extra,omitempty" json:"extra,omitempty"`
 }
 
 // Validate rejects relative paths, unsupported URL schemes, and incomplete extra models.
