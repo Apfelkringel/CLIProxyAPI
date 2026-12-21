@@ -1,10 +1,14 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/managementasset"
@@ -339,5 +343,16 @@ func (s *Server) serveManagementControlPanel(c *gin.Context) {
 		}
 	}
 
-	c.File(filePath)
+	html, err := os.ReadFile(filePath)
+	if err != nil {
+		log.WithError(err).Error("failed to read management control panel asset")
+		c.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
+	html = managementasset.Brand(html)
+	// No Last-Modified: the file's own date would let browsers keep a page with older branding.
+	// The ETag is weak because the response may be compressed afterwards.
+	c.Header("Cache-Control", "no-cache")
+	c.Header("ETag", fmt.Sprintf(`W/"%x"`, sha256.Sum256(html)))
+	http.ServeContent(c.Writer, c.Request, "management.html", time.Time{}, bytes.NewReader(html))
 }
