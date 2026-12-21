@@ -195,6 +195,26 @@ type BoltStore struct {
 	beforeSweepDelete   func(batch [][]byte)
 }
 
+// HeldByAnotherProcess reports whether an existing store file is locked. It
+// returns at once, unlike OpenBoltStore, which waits for the lock.
+func HeldByAnotherProcess(path string) bool {
+	resolvedPath, errResolve := ResolvePath(path)
+	if errResolve != nil {
+		return false
+	}
+	if _, errStat := os.Stat(resolvedPath); errStat != nil {
+		return false
+	}
+	db, errOpen := bbolt.Open(resolvedPath, 0o600, &bbolt.Options{Timeout: time.Millisecond, ReadOnly: true})
+	if errOpen != nil {
+		return errors.Is(errOpen, bbolt.ErrTimeout)
+	}
+	if errClose := db.Close(); errClose != nil {
+		log.Warnf("kvstore: close probe: %v", errClose)
+	}
+	return false
+}
+
 // OpenBoltStore resolves path, creates parent directories, opens the bbolt file,
 // ensures the KV bucket exists, and starts background maintenance goroutines.
 func OpenBoltStore(path string, opts ...BoltStoreOption) (*BoltStore, error) {

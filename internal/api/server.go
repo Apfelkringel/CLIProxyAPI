@@ -50,6 +50,7 @@ type Server struct {
 
 	// muxBaseListener is the shared TCP listener used to serve both HTTP and Redis protocol traffic.
 	listenerMu      sync.Mutex
+	boundListener   net.Listener // set by WithListener until Start takes it
 	muxBaseListener net.Listener
 
 	// muxHTTPListener receives HTTP connections selected by the multiplexer.
@@ -179,6 +180,7 @@ func NewServer(cfg *config.Config, authManager *auth.Manager, accessManager *sdk
 		currentPath:                  wd,
 		envManagementSecret:          envManagementSecret,
 		wsRoutes:                     make(map[string]struct{}),
+		boundListener:                optionState.listener,
 		pluginHost:                   optionState.pluginHost,
 		exampleAPIKeySafeModeEnabled: optionState.exampleAPIKeySafeMode,
 	}
@@ -323,6 +325,16 @@ func (s *Server) Handler() http.Handler {
 	return s.server.Handler
 }
 
+// HasBoundListener reports whether connections already queue on a listener from WithListener.
+func (s *Server) HasBoundListener() bool {
+	if s == nil {
+		return false
+	}
+	s.listenerMu.Lock()
+	defer s.listenerMu.Unlock()
+	return s.boundListener != nil
+}
+
 // Start begins listening for and serving HTTP or HTTPS requests.
 // It's a blocking call and will only return on an unrecoverable error.
 //
@@ -334,9 +346,16 @@ func (s *Server) Start() error {
 	}
 
 	addr := s.server.Addr
-	listener, errListen := net.Listen("tcp", addr)
-	if errListen != nil {
-		return fmt.Errorf("failed to start HTTP server: %v", errListen)
+	s.listenerMu.Lock()
+	listener := s.boundListener
+	s.boundListener = nil
+	s.listenerMu.Unlock()
+	if listener == nil {
+		var errListen error
+		listener, errListen = net.Listen("tcp", addr)
+		if errListen != nil {
+			return fmt.Errorf("failed to start HTTP server: %v", errListen)
+		}
 	}
 
 	cfg := s.getConfig()

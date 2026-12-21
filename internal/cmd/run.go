@@ -6,7 +6,11 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
+	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -45,6 +49,17 @@ func StartServiceWithPluginHost(cfg *config.Config, configPath string, localPass
 
 	ctxSignal, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
+
+	if os.Getenv(takeoverEnv) == "1" {
+		listener, errTakeover := waitForListener(ctxSignal, net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)))
+		if errors.Is(errTakeover, context.Canceled) {
+			return nil
+		}
+		if errTakeover != nil {
+			return fmt.Errorf("take over the listen address: %w", errTakeover)
+		}
+		builder = builder.WithServerOptions(api.WithListener(listener))
+	}
 
 	runCtx := ctxSignal
 	if localPassword != "" {

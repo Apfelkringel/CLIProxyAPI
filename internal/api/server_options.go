@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"net"
 	"path/filepath"
 	"slices"
 	"time"
@@ -29,6 +30,7 @@ type serverOptionConfig struct {
 	pluginHost            *pluginhost.Host
 	configReloadHook      func(context.Context, *config.Config)
 	exampleAPIKeySafeMode bool
+	listener              net.Listener
 }
 
 // ServerOption customises HTTP server construction.
@@ -93,6 +95,13 @@ func WithKeepAliveEndpoint(timeout time.Duration, onTimeout func()) ServerOption
 		cfg.keepAliveEnabled = true
 		cfg.keepAliveTimeout = timeout
 		cfg.keepAliveOnTimeout = onTimeout
+	}
+}
+
+// WithListener serves on a TCP listener that is already bound to the configured address.
+func WithListener(listener net.Listener) ServerOption {
+	return func(cfg *serverOptionConfig) {
+		cfg.listener = listener
 	}
 }
 
