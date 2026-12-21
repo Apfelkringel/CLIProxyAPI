@@ -30,6 +30,7 @@ func Brand(html []byte) []byte {
 	html = logoJPEG.ReplaceAllLiteral(html, []byte(panelIcon))
 	for _, text := range [][2]string{
 		{"CLI Proxy API Management Center", PanelName},
+		{".type=`image/jpeg`", ".type=`image/svg+xml`"},
 		{"Welcome to CLI Proxy API", "Welcome to " + PanelName},
 		{"abbr:`CPAMC`", "abbr:`" + PanelName + "`"},
 		{"splash:{title:`CLI Proxy API`", "splash:{title:`" + PanelName + "`"},

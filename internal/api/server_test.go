@@ -31,6 +31,7 @@ import (
 	proxyconfig "github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/home"
 	internallogging "github.com/router-for-me/CLIProxyAPI/v8/internal/logging"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/managementasset"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/pluginhost"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/redisqueue"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
@@ -1838,6 +1839,39 @@ func TestHomeEnabledHidesManagementEndpointsAndControlPanel(t *testing.T) {
 			t.Fatalf("status = %d, want %d body=%s", rr.Code, http.StatusNotFound, rr.Body.String())
 		}
 	})
+}
+
+func TestManagementPanelIsBrandedAndRevalidated(t *testing.T) {
+	staticDir := t.TempDir()
+	t.Setenv("MANAGEMENT_STATIC_PATH", staticDir)
+	const original = "<title>CLI Proxy API Management Center</title>"
+	panel := filepath.Join(staticDir, "management.html")
+	if err := os.WriteFile(panel, []byte(original), 0o600); err != nil {
+		t.Fatalf("failed to write management asset: %v", err)
+	}
+	server := newTestServer(t)
+	get := func(etag string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/management.html", nil)
+		// A browser that cached the panel before it was branded sends the file date.
+		req.Header.Set("If-Modified-Since", time.Now().Add(time.Hour).UTC().Format(http.TimeFormat))
+		if etag != "" {
+			req.Header.Set("If-None-Match", etag)
+		}
+		rr := httptest.NewRecorder()
+		server.engine.ServeHTTP(rr, req)
+		return rr
+	}
+
+	first := get("")
+	if want := "<title>" + managementasset.PanelName + "</title>"; first.Code != http.StatusOK || first.Body.String() != want {
+		t.Fatalf("got %d %q, want 200 %q", first.Code, first.Body.String(), want)
+	}
+	if again := get(first.Header().Get("ETag")); again.Code != http.StatusNotModified {
+		t.Fatalf("status with current ETag = %d, want %d", again.Code, http.StatusNotModified)
+	}
+	if onDisk, err := os.ReadFile(panel); err != nil || string(onDisk) != original {
+		t.Fatalf("panel file changed on disk: %q, %v", onDisk, err)
+	}
 }
 
 func TestExampleAPIKeySafeModeShowsWarningAndKeepsManagement(t *testing.T) {
