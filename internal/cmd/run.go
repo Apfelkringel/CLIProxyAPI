@@ -58,6 +58,8 @@ func StartServiceWithPluginHost(cfg *config.Config, configPath string, localPass
 		if errTakeover != nil {
 			return fmt.Errorf("take over the listen address: %w", errTakeover)
 		}
+		// Closing again after the server has closed it is harmless.
+		defer func() { _ = listener.Close() }()
 		builder = builder.WithServerOptions(api.WithListener(listener))
 	}
 

@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
+	sdkAuth "github.com/router-for-me/CLIProxyAPI/v8/sdk/auth"
+	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -40,8 +42,12 @@ func (s *Service) authWithoutModels() string {
 	if s.coreManager == nil {
 		return ""
 	}
+	cfg := s.currentConfig()
 	for _, auth := range s.coreManager.List() {
-		if auth != nil && !auth.Disabled && len(registry.GetGlobalRegistry().GetModelsForClient(auth.ID)) == 0 {
+		if auth == nil || auth.Disabled || auth.Status == coreauth.StatusDisabled || !sdkAuth.OAuthProviderEnabled(cfg, auth.Provider) {
+			continue
+		}
+		if len(registry.GetGlobalRegistry().GetModelsForClient(auth.ID)) == 0 {
 			return auth.ID
 		}
 	}

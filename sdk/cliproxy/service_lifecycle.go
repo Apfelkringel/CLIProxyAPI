@@ -278,7 +278,10 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	var refreshErr error
 	if s.coreManager != nil {
 		s.shutdownRefreshWaiters.Add(1)
-		errStopRefresh := s.coreManager.StopAutoRefreshContext(ctx)
+		// The listener is still open here, so this step must not use up the drain budget.
+		refreshCtx, cancelRefresh := context.WithTimeout(ctx, 30*time.Second)
+		errStopRefresh := s.coreManager.StopAutoRefreshContext(refreshCtx)
+		cancelRefresh()
 		if errStopRefresh != nil {
 			log.Errorf("failed to stop auth auto-refresh: %v", errStopRefresh)
 			refreshErr = errStopRefresh

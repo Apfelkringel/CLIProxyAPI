@@ -60,14 +60,26 @@ func (s *Service) startKVStore(ctx context.Context, cfg *config.Config) {
 			if s.kvStoreHeld(s.currentConfig()) {
 				continue
 			}
-			s.configRuntimeMu.Lock()
-			if ctx.Err() == nil {
-				s.applyKVStoreConfig(s.currentConfig())
+			if s.openReleasedKVStore(ctx) {
+				return
 			}
-			s.configRuntimeMu.Unlock()
-			return
 		}
 	}()
+}
+
+// openReleasedKVStore reports whether waiting is over. After a failed open it
+// returns to the in-memory fallback, because a configured store that failed to
+// open makes every lookup fail.
+func (s *Service) openReleasedKVStore(ctx context.Context) bool {
+	s.kvStartMu.Lock()
+	defer s.kvStartMu.Unlock()
+	if ctx.Err() != nil || s.applyKVStoreConfig(s.currentConfig()) == nil {
+		return true
+	}
+	if errShutdown := kvstore.ShutdownLocal(); errShutdown != nil {
+		log.Errorf("failed to reset local kv store: %v", errShutdown)
+	}
+	return false
 }
 
 func (s *Service) kvStoreHeld(cfg *config.Config) bool {
@@ -78,6 +90,9 @@ func (s *Service) shutdownKVStore() error {
 	if s == nil {
 		return nil
 	}
+	// Shutdown canceled the run context, so startKVStore cannot reopen the store after this.
+	s.kvStartMu.Lock()
+	defer s.kvStartMu.Unlock()
 	s.kvStoreManaged.Store(false)
 	return kvstore.ShutdownLocal()
 }

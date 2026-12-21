@@ -487,8 +487,13 @@ func (s *Server) Stop(ctx context.Context) error {
 	s.muxHTTPListener = nil
 	muxBase := s.muxBaseListener
 	s.muxBaseListener = nil
+	bound := s.boundListener
+	s.boundListener = nil
 	s.listenerMu.Unlock()
 
+	if bound != nil {
+		_ = bound.Close()
+	}
 	if muxHTTP != nil {
 		_ = muxHTTP.Close()
 	}

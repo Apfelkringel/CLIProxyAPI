@@ -39,7 +39,9 @@ type Service struct {
 	configUpdateMu sync.Mutex
 
 	// configRuntimeMu orders side-effecting runtime application after config commits.
-	configRuntimeMu        sync.Mutex
+	configRuntimeMu sync.Mutex
+	// kvStartMu keeps a delayed kv store start from racing with shutdown.
+	kvStartMu              sync.Mutex
 	executorRegistrationMu sync.Mutex
 	authUpdateMu           sync.Mutex
 	authRevisions          map[string]uint64

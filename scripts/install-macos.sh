@@ -31,9 +31,9 @@ job_pid() { launchctl print "$domain/$1" 2>/dev/null | awk '$1 == "pid" && !pid 
 port_pid() { lsof -nP -t -a -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | head -1 || true; }
 
 wait_until() { # seconds, command...
-  local tries=$(($1 * 10))
+  local deadline=$((SECONDS + $1))
   shift
-  while ((tries-- > 0)); do
+  while ((SECONDS < deadline)); do
     "$@" && return 0
     sleep 0.1
   done
@@ -57,10 +57,11 @@ serves() {
 
 exited() { ! kill -0 "$1" 2>/dev/null; }
 
-idle() {
+in_flight() {
   curl -sf --max-time 2 -H @- "http://127.0.0.1:$port/v8/management/observability/requests/in-flight" \
-    <<<"Authorization: Bearer $(<"$key_file")" | grep -q '"in_flight":0[,}]'
+    <<<"Authorization: Bearer $(<"$key_file")"
 }
+idle() { in_flight | grep -q '"in_flight":0[,}]'; }
 
 current=
 for label in "$brew_label" "$prefix.a" "$prefix.b"; do
@@ -77,15 +78,18 @@ case ${1:-} in
   [[ $current != "$brew_label" ]] || die "Homebrew already runs"
   ! grep -qE '^  extra:' "$config" || die "remove models.extra from $config first, Homebrew releases reject it"
   [[ -z $current ]] || unload "$current"
-  brew services start cliproxyapi >/dev/null
-  if wait_until 30 serves "$brew_label"; then
+  if brew services start cliproxyapi >/dev/null && wait_until 30 serves "$brew_label"; then
+    unload "$prefix.a"
+    unload "$prefix.b"
     rm -f "$agents/$prefix.a.plist" "$agents/$prefix.b.plist"
     echo "Homebrew runs on port $port"
     exit
   fi
   brew services stop cliproxyapi >/dev/null || true
-  [[ -z $current ]] || launchctl bootstrap "$domain" "$agents/$current.plist"
-  die "Homebrew did not start, restored ${current:-nothing}"
+  [[ -n $current ]] || die "Homebrew did not start"
+  launchctl bootstrap "$domain" "$agents/$current.plist"
+  wait_until 60 serves "$current" || die "Homebrew did not start and $current did not come back"
+  die "Homebrew did not start, restored $current"
   ;;
 --update)
   [[ -z $(git status --porcelain) ]] || die "commit or remove local changes first"
@@ -151,7 +155,8 @@ trap 'exit 1' INT TERM HUP
 launchctl bootstrap "$domain" "$plist"
 
 if [[ $current == "$brew_label" ]]; then
-  [[ -r $key_file ]] || die "cannot read $key_file"
+  # A wrong key must stop here: repeated failures lock out the management API.
+  in_flight >/dev/null || die "cannot read the open requests, check $key_file"
   echo "waiting for a moment without open requests"
   # Restart the waiting process now and then so that it holds the current config.
   until wait_until 600 idle; do
@@ -160,25 +165,43 @@ if [[ $current == "$brew_label" ]]; then
   done
 fi
 
+# The old process may have restarted during the build or the wait.
+if [[ -n $current ]]; then
+  current_pid=$(job_pid "$current")
+  [[ -n $current_pid && $current_pid == "$(port_pid)" ]] || die "$current changed, nothing was switched"
+  trap '' INT TERM HUP
+  kill -TERM "$current_pid"
+fi
 trap '' INT TERM HUP
 trap - EXIT
-[[ -z $current ]] || kill -TERM "$current_pid"
 
-if wait_until 60 serves "$next"; then
+if [[ $current == "$brew_label" ]]; then
+  # KeepAlive restarts it as soon as it exits, so remove the job right away.
+  wait_until 45 exited "$current_pid" || true
+  unload "$brew_label" || true
+fi
+
+if wait_until 30 serves "$next"; then
   [[ -z $current ]] || rm -f "$agents/$current.plist"
   echo "$version runs on port $port"
-  if [[ $current == "$brew_label" ]]; then
-    # Its KeepAlive would restart it forever.
-    wait_until 45 exited "$current_pid" || true
-    unload "$brew_label"
-  fi
   exit
 fi
 
-cancel
-if [[ -n $current ]]; then
-  wait_until 60 exited "$current_pid" || true
-  launchctl kickstart "$domain/$current" || true
-  wait_until 60 serves "$current" || die "$version did not start and $current did not come back"
+unload "$next" || true
+if [[ $current == "$brew_label" ]]; then
+  rm -f "$plist"
+  brew services start cliproxyapi >/dev/null || true
+  restored=$current
+elif [[ -n $current ]]; then
+  # The old process may still finish requests, so its build restarts in the free slot.
+  cp "$root/${current##*.}/cliproxyapi" "$bin.old"
+  mv "$bin.old" "$bin"
+  launchctl bootstrap "$domain" "$plist" || true
+  rm -f "$agents/$current.plist"
+  restored=$next
+else
+  rm -f "$plist"
+  die "$version did not start"
 fi
-die "$version did not start, restored ${current:-nothing}"
+wait_until 60 serves "$restored" || die "$version did not start and the previous version did not come back"
+die "$version did not start, the previous version runs again"
