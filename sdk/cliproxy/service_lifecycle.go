@@ -71,7 +71,12 @@ func (s *Service) Run(ctx context.Context) error {
 	}
 
 	defer func() {
-		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		// The drain budget comes on top of the time for the remaining cleanup.
+		budget := 30 * time.Second
+		if current := s.currentConfig(); current != nil && current.ShutdownTimeoutSeconds > 0 {
+			budget += time.Duration(current.ShutdownTimeoutSeconds) * time.Second
+		}
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), budget)
 		defer shutdownCancel()
 		if errShutdown := s.Shutdown(shutdownCtx); errShutdown != nil {
 			log.Errorf("service shutdown returned error: %v", errShutdown)
@@ -82,7 +87,7 @@ func (s *Service) Run(ctx context.Context) error {
 		if errEnsureAuthDir := s.ensureAuthDir(); errEnsureAuthDir != nil {
 			return errEnsureAuthDir
 		}
-		s.applyKVStoreConfig(cfg)
+		s.startKVStore(ctx, cfg)
 	}
 
 	s.applyRetryConfig(cfg)
@@ -181,6 +186,9 @@ func (s *Service) Run(ctx context.Context) error {
 
 	s.serverErr = make(chan error, 1)
 	go func() {
+		if s.server.HasBoundListener() && !s.waitForAuthModels(ctx) {
+			return
+		}
 		if errStart := s.server.Start(); errStart != nil {
 			s.serverErr <- errStart
 		} else {
@@ -270,7 +278,10 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	var refreshErr error
 	if s.coreManager != nil {
 		s.shutdownRefreshWaiters.Add(1)
-		errStopRefresh := s.coreManager.StopAutoRefreshContext(ctx)
+		// The listener is still open here, so this step must not use up the drain budget.
+		refreshCtx, cancelRefresh := context.WithTimeout(ctx, 30*time.Second)
+		errStopRefresh := s.coreManager.StopAutoRefreshContext(refreshCtx)
+		cancelRefresh()
 		if errStopRefresh != nil {
 			log.Errorf("failed to stop auth auto-refresh: %v", errStopRefresh)
 			refreshErr = errStopRefresh

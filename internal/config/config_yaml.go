@@ -105,6 +105,9 @@ func renderConfigSave(data []byte, persistCfg *Config, migrating bool) ([]byte, 
 		if len(NormalizeCodexExtraUserAgents(persistCfg.Client.Codex.ExtraUserAgents)) == 0 {
 			deleteYAMLPath(original.Content[0], "client.codex.extra-user-agents")
 		}
+		if len(persistCfg.Models.Extra) == 0 {
+			deleteYAMLPath(original.Content[0], "models.extra")
+		}
 		if strings.TrimSpace(persistCfg.GoogleUltra.ClientID) == "" {
 			deleteYAMLPath(original.Content[0], "google-ultra.client-id")
 		}

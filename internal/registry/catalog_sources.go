@@ -392,13 +392,15 @@ func publishCatalogBytes(data []byte) ([]string, error) {
 	}
 	modelsCatalogStore.mu.Lock()
 	old := modelsCatalogStore.data
-	if len(parsed.Meta) == 0 && old != nil {
-		parsed.Meta = old.Meta
+	if base := modelsCatalogStore.base; len(parsed.Meta) == 0 && base != nil {
+		parsed.Meta = base.Meta
 	}
-	parsed.ApplyCodexEffortUpdates(modelsCatalogStore.codex)
-	modelsCatalogStore.data = &parsed
+	modelsCatalogStore.base = &parsed
+	next := parsed.withExtraModels(modelsCatalogStore.extra)
+	next.ApplyCodexEffortUpdates(modelsCatalogStore.codex)
+	modelsCatalogStore.data = next
 	modelsCatalogStore.mu.Unlock()
-	return detectChangedProviders(old, &parsed), nil
+	return detectChangedProviders(old, next), nil
 }
 
 func dynamicCatalogFetcherWithSource(embedded []byte, urls *[]string, validate func([]byte) error) func(context.Context, string) ([]byte, string, error) {
@@ -654,6 +656,12 @@ func configureCatalogs(ctx context.Context, sources CatalogSources, local, home 
 		log.WithError(errValidate).Warn("invalid catalog sources")
 		return
 	}
+	extra := sources.Extra
+	if home {
+		extra = nil
+	}
+	// The callback can take locks the caller holds, so it runs on its own goroutine.
+	go notifyModelRefresh(setExtraModels(extra))
 	sources = effectiveCatalogSources(sources, local, home)
 	generalCatalogUpdater.configureWithProxy(ctx, sources.Catalog, proxyURL)
 	codexCatalogUpdater.configureWithProxy(ctx, sources.CodexCatalog, proxyURL)

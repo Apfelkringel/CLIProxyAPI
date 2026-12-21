@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 	"gopkg.in/yaml.v3"
 )
 
@@ -13,7 +15,7 @@ func TestModelCatalogConfigRoundTrip(t *testing.T) {
 	for _, migrate := range []bool{false, true} {
 		t.Run(fmt.Sprint(migrate), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.yaml")
-			sources := ModelCatalogs{Catalog: filepath.Join(t.TempDir(), "models.json"), CodexCatalog: "https://example.com/codex.json", DevinCatalog: "http://localhost/devin.json"}
+			sources := ModelCatalogs{Catalog: filepath.Join(t.TempDir(), "models.json"), CodexCatalog: "https://example.com/codex.json", DevinCatalog: "http://localhost/devin.json", Extra: []registry.ExtraModel{{Provider: "claude", ID: "claude-next", Like: "claude-opus-5-5"}}}
 			data, errMarshal := yaml.Marshal(map[string]any{"config-version": 8, "models": sources})
 			if errMarshal != nil {
 				t.Fatal(errMarshal)
@@ -28,7 +30,7 @@ func TestModelCatalogConfigRoundTrip(t *testing.T) {
 			if errLoad != nil {
 				t.Fatal(errLoad)
 			}
-			if cfg.Models != sources {
+			if !reflect.DeepEqual(cfg.Models, sources) {
 				t.Fatalf("loaded sources: %+v", cfg.Models)
 			}
 			if errSave := SaveConfigPreserveComments(path, cfg, migrate); errSave != nil {
@@ -45,7 +47,7 @@ func TestModelCatalogConfigRoundTrip(t *testing.T) {
 			if errReload != nil {
 				t.Fatal(errReload)
 			}
-			if reloaded.Models != sources {
+			if !reflect.DeepEqual(reloaded.Models, sources) {
 				t.Fatalf("saved sources: %+v", reloaded.Models)
 			}
 			cfg.Models = ModelCatalogs{}
@@ -56,7 +58,7 @@ func TestModelCatalogConfigRoundTrip(t *testing.T) {
 			if errClear != nil {
 				t.Fatal(errClear)
 			}
-			if cleared.Models != (ModelCatalogs{}) {
+			if !reflect.DeepEqual(cleared.Models, ModelCatalogs{}) {
 				t.Fatalf("cleared sources retained: %+v", cleared.Models)
 			}
 
@@ -75,6 +77,11 @@ func TestModelCatalogConfigValidation(t *testing.T) {
 			if errValidate := ValidateV8Config(data); errValidate == nil {
 				t.Fatalf("v8 accepted %s: %s", field, source)
 			}
+		}
+	}
+	for _, extra := range []string{"{provider: claude, id: a}", "{provider: claude, like: a}", "{provider: codex, id: a, like: b}", "{provider: claude, id: ' a', like: b}"} {
+		if errValidate := ValidateV8Config([]byte("models: {extra: [" + extra + "]}")); errValidate == nil {
+			t.Fatalf("v8 accepted extra model %s", extra)
 		}
 	}
 	for _, raw := range []string{"models: {}", "models: {catalog: ''}", "models: {codex-catalog: 'https://example.com/models.json'}"} {
