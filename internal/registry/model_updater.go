@@ -28,6 +28,8 @@ var embeddedModelsJSON []byte
 // One lock publishes both catalogs and their resolved Codex plan capabilities.
 type modelStore struct {
 	mu            sync.RWMutex
+	base          *staticModelsJSON // as loaded, without extra models
+	extra         []ExtraModel
 	data          *staticModelsJSON
 	codex         modelcatalog.CodexClientModels
 	codexData     []byte

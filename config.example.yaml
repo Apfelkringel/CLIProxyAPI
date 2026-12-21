@@ -19,6 +19,15 @@ models:
   catalog: ""
   codex-catalog: ""
   devin-catalog: ""
+  # Add models the general catalog does not list yet. Each entry copies the capabilities
+  # of "like", a model of the same provider. Once the catalog lists the ID, its entry wins.
+  # Changes apply on config reload. Home mode ignores these entries.
+  # Providers: claude, gemini, vertex, aistudio, copilot, kimi, antigravity, xai, meta.
+  # extra:
+  #   - provider: "claude"
+  #     id: "claude-opus-5-6"
+  #     like: "claude-opus-5-5"
+  #     display-name: "Claude Opus 5.6" # optional; defaults to the ID
 
 # Listener, TLS, network discovery, and server operation.
 server:
