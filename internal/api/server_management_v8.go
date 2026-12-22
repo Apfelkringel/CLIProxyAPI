@@ -54,6 +54,8 @@ func (s *Server) registerManagementV8Routes() {
 	v8.GET("/observability/usage/api-keys", s.mgmt.GetAPIKeyUsage)
 	v8.GET("/observability/usage/queue", s.mgmt.GetUsageQueue)
 	v8.GET("/observability/usage/history", s.mgmt.GetUsageHistory)
+	v8.GET("/observability/limits", s.mgmt.GetLimitSources)
+	v8.GET("/observability/limits/antigravity", s.mgmt.GetAntigravityLimits)
 	v8.GET("/observability/requests/in-flight", s.mgmt.GetInFlightRequests)
 
 	v8.GET("/credentials", s.mgmt.ListAuthFiles)
