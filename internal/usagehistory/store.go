@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -25,7 +26,8 @@ import (
 )
 
 const (
-	flushInterval = 5 * time.Minute
+	flushInterval   = 5 * time.Minute
+	compactInterval = 24 * time.Hour
 	// A closed month is rewritten only when no process can still append to it.
 	compactAfter = 48 * time.Hour
 	filePrefix   = "usage-"
@@ -142,7 +144,7 @@ type Store struct {
 	once sync.Once
 }
 
-// Open compacts closed months and starts the periodic flush.
+// Open starts the periodic flush and the compaction of closed months.
 func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -163,6 +165,8 @@ func (s *Store) run() {
 	s.compact(time.Now())
 	ticker := time.NewTicker(flushInterval)
 	defer ticker.Stop()
+	daily := time.NewTicker(compactInterval)
+	defer daily.Stop()
 	for {
 		select {
 		case <-s.stop:
@@ -171,6 +175,8 @@ func (s *Store) run() {
 			if err := s.Flush(); err != nil {
 				log.Warnf("usage history: %v", err)
 			}
+		case <-daily.C:
+			s.compact(time.Now())
 		}
 	}
 }
@@ -250,14 +256,21 @@ func encode(m *month) ([]byte, error) {
 }
 
 // appendFile writes data in one call, or leaves the file as it was, so a failed
-// flush can be repeated without counting anything twice.
+// flush can be repeated without counting anything twice. It first ends a line
+// that a killed process left unfinished, which would swallow the next one.
 func appendFile(path string, data []byte) error {
 	if len(data) == 0 {
 		return nil
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
+	}
+	if info, errStat := file.Stat(); errStat == nil && info.Size() > 0 {
+		last := make([]byte, 1)
+		if _, errRead := file.ReadAt(last, info.Size()-1); errRead == nil && last[0] != '\n' {
+			data = append([]byte{'\n'}, data...)
+		}
 	}
 	n, err := file.Write(data)
 	if err != nil && n > 0 {
@@ -451,7 +464,7 @@ func (s *Store) compact(now time.Time) {
 		if errEncode != nil || int64(len(data)) >= info.Size() {
 			continue
 		}
-		temp := s.path(name) + ".tmp"
+		temp := fmt.Sprintf("%s.%d.tmp", s.path(name), os.Getpid())
 		if errWrite := errors.Join(os.WriteFile(temp, data, 0o600), os.Rename(temp, s.path(name))); errWrite != nil {
 			log.Warnf("usage history: %v", errWrite)
 			continue

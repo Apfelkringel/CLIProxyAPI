@@ -2,6 +2,7 @@ package usagehistory
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -113,11 +114,31 @@ func TestUnfinishedAndDamagedLines(t *testing.T) {
 	if rows, _ := query(t, store, at, at.Add(time.Hour)); len(rows) != 1 || rows[0].Requests != 1 {
 		t.Fatalf("got %+v, want only the finished line", rows)
 	}
-	if err := appendFile(path, []byte(first[20:]+"\n")); err != nil {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = file.WriteString(first[20:] + "\n")
+	if err = errors.Join(err, file.Close()); err != nil {
 		t.Fatal(err)
 	}
 	if rows, _ := query(t, store, at, at.Add(time.Hour)); rows[0].Requests != 2 {
 		t.Fatalf("got %+v, want the line once it is finished", rows)
+	}
+}
+
+func TestLineOfAKilledWriterSwallowsNoOther(t *testing.T) {
+	dir := t.TempDir()
+	store := open(t, dir)
+	if err := os.WriteFile(store.path("2026-12"), []byte(`{"use":{"h":17`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store.Add(row(day, "a", 3))
+	if err := store.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := query(t, store, day, day.Add(time.Hour)); len(rows) != 1 || rows[0].Input != 3 {
+		t.Fatalf("got %+v, want the flushed row", rows)
 	}
 }
 

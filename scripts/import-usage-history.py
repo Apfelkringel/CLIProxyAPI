@@ -21,6 +21,15 @@ import time
 HOME = os.path.expanduser("~")
 
 
+def recorded_hours(path):
+    with open(path) as lines:
+        for raw in lines:
+            try:
+                yield json.loads(raw)["use"]["h"]
+            except (ValueError, KeyError):  # a limit reading, or a damaged line
+                continue
+
+
 def unix(stamp):
     return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
 
@@ -96,11 +105,11 @@ def main():
     marker = os.path.join(args.dir, "imported")
     if os.path.exists(marker) and not args.dry_run:
         sys.exit(f"already imported, see {marker}")
-    until = time.time()
-    for path in glob.glob(os.path.join(args.dir, "usage-*.jsonl")):
-        with open(path) as lines:
-            hours = [json.loads(raw).get("use", {}).get("h", until) for raw in lines]
-        until = min([until, *hours])
+    hours = [hour for path in glob.glob(os.path.join(args.dir, "usage-*.jsonl")) for hour in recorded_hours(path)]
+    if not hours and not args.dry_run:
+        # The proxy may hold requests that this import would count again.
+        sys.exit("nothing recorded yet, run this again five minutes after the first request")
+    until = min(hours, default=time.time())
     since = time.time() - args.days * 86400
 
     os.nice(10)
@@ -133,8 +142,10 @@ def main():
     with open(marker, "x") as file:
         file.write(f"{datetime.datetime.now().isoformat(timespec='seconds')} up to {int(until)}\n")
     for name, lines in months.items():
-        with os.fdopen(os.open(os.path.join(args.dir, f"usage-{name}.jsonl"), os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600), "w") as file:
-            file.write("".join(lines))
+        # Unbuffered, so the running proxy cannot append in the middle of it.
+        path = os.path.join(args.dir, f"usage-{name}.jsonl")
+        with os.fdopen(os.open(path, os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600), "wb", 0) as file:
+            file.write("".join(lines).encode())
 
 
 if __name__ == "__main__":
