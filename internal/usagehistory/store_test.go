@@ -81,6 +81,26 @@ func TestQueryRangeSpansMonths(t *testing.T) {
 	}
 }
 
+func TestSince(t *testing.T) {
+	store := open(t, t.TempDir())
+	since := func(want int64) {
+		t.Helper()
+		if got, err := store.Since(); err != nil || got != want {
+			t.Fatalf("Since() = %d, %v, want %d", got, err, want)
+		}
+	}
+	since(0)
+	december := time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC)
+	november := time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC)
+	store.Add(row(december, "opus", 1))
+	since(december.Unix())
+	if err := store.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	store.Add(row(november, "opus", 1))
+	since(november.Unix())
+}
+
 func TestUnfinishedAndDamagedLines(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "usage-2026-12.jsonl")

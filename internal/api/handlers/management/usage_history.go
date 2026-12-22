@@ -1,6 +1,7 @@
 package management
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -12,7 +13,8 @@ import (
 const maxUsageHistorySpan = 400 * 24 * time.Hour
 
 // GetUsageHistory returns hourly usage totals and limit readings between the
-// Unix times "from" and "to". "to" defaults to now, "from" to a week before it.
+// Unix times "from" and "to", and "since", the first recorded hour. "to"
+// defaults to now, "from" to a week before it.
 func (h *Handler) GetUsageHistory(c *gin.Context) {
 	store := usagehistory.Current()
 	if store == nil {
@@ -26,11 +28,12 @@ func (h *Handler) GetUsageHistory(c *gin.Context) {
 		return
 	}
 	rows, limits, err := store.Query(from, to)
-	if err != nil {
+	since, errSince := store.Since()
+	if err = errors.Join(err, errSince); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"rows": rows, "limits": limits})
+	c.JSON(http.StatusOK, gin.H{"rows": rows, "limits": limits, "since": since})
 }
 
 func unixQuery(c *gin.Context, name string, fallback time.Time) (time.Time, bool) {

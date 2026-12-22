@@ -369,6 +369,38 @@ func (s *Store) Query(from, to time.Time) ([]Row, []Limit, error) {
 	return rows, limits, nil
 }
 
+// Since returns the Unix time of the first recorded hour, or 0 without any.
+func (s *Store) Since() (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	names, err := s.names()
+	if err != nil {
+		return 0, err
+	}
+	var since int64
+	take := func(m *month) {
+		for key := range m.rows {
+			if since == 0 || key.Hour < since {
+				since = key.Hour
+			}
+		}
+	}
+	// File names sort by month, so later files cannot start earlier.
+	for _, name := range names {
+		m, errRefresh := s.refresh(name)
+		if errRefresh != nil {
+			return 0, errRefresh
+		}
+		if take(m); since != 0 {
+			break
+		}
+	}
+	for _, m := range s.pending {
+		take(m)
+	}
+	return since, nil
+}
+
 func (k Key) less(o Key) bool {
 	if k.Hour != o.Hour {
 		return k.Hour < o.Hour
