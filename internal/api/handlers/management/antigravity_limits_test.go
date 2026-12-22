@@ -95,12 +95,18 @@ func TestAntigravityLimitsHideCLIFailureDetails(t *testing.T) {
 }
 
 func TestAntigravityLimitsShareOneRun(t *testing.T) {
-	for name, failure := range map[string]error{"success": nil, "failure": errors.New("failed")} {
+	for name, tc := range map[string]struct {
+		failure error
+		maxAge  time.Duration
+	}{
+		"success": {nil, antigravityLimitsMaxAge},
+		"failure": {errors.New("failed"), antigravityLimitsRetryAfter},
+	} {
 		t.Run(name, func(t *testing.T) {
 			runs := 0
 			limits := &antigravityLimits{find: installed, run: func(context.Context, string) ([]byte, error) {
 				runs++
-				return []byte(antigravityUsageOutput), failure
+				return []byte(antigravityUsageOutput), tc.failure
 			}}
 			var wait sync.WaitGroup
 			for range 8 {
@@ -110,7 +116,7 @@ func TestAntigravityLimitsShareOneRun(t *testing.T) {
 			if runs != 1 {
 				t.Errorf("runs = %d, want 1", runs)
 			}
-			limits.readAt = time.Now().Add(-antigravityLimitsMaxAge)
+			limits.readAt = time.Now().Add(-tc.maxAge)
 			_, _ = limits.read()
 			if runs != 2 {
 				t.Errorf("runs after expiry = %d, want 2", runs)

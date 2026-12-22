@@ -21,6 +21,8 @@ const (
 	antigravityLimitsTimeout = 20 * time.Second
 	// antigravityLimitsMaxAge keeps several open panels from starting the CLI again and again.
 	antigravityLimitsMaxAge = time.Minute
+	// antigravityLimitsRetryAfter is short, so that signing in again shows soon.
+	antigravityLimitsRetryAfter = 5 * time.Second
 )
 
 var errAntigravityCLIMissing = errors.New("the Antigravity CLI is not installed")
@@ -81,7 +83,8 @@ func (h *Handler) GetAntigravityLimits(c *gin.Context) {
 	}
 }
 
-// read runs the CLI at most once per antigravityLimitsMaxAge, failures included.
+// read runs the CLI at most once per antigravityLimitsMaxAge, or
+// antigravityLimitsRetryAfter once it failed.
 // Callers that arrive meanwhile wait for the same answer, so the run does not
 // depend on any single request.
 func (l *antigravityLimits) read() ([]antigravityLimitGroup, error) {
@@ -91,7 +94,11 @@ func (l *antigravityLimits) read() ([]antigravityLimitGroup, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !l.readAt.IsZero() && time.Since(l.readAt) < antigravityLimitsMaxAge {
+	maxAge := antigravityLimitsMaxAge
+	if l.err != nil {
+		maxAge = antigravityLimitsRetryAfter
+	}
+	if !l.readAt.IsZero() && time.Since(l.readAt) < maxAge {
 		return l.groups, l.err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), antigravityLimitsTimeout)
