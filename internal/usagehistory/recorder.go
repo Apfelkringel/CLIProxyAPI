@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/clienterror"
 	internallogging "github.com/router-for-me/CLIProxyAPI/v8/internal/logging"
 	coreusage "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/usage"
 	log "github.com/sirupsen/logrus"
@@ -87,7 +88,10 @@ func rowFromRecord(at time.Time, record coreusage.Record, userAgent string) Row 
 		row.CacheWriteLong = min(max(*long, 0), row.CacheWrite)
 	}
 	if record.Failed {
-		row.Failed = 1
+		// Whoever stops a request does not want to read about an error.
+		if record.Fail.StatusCode != clienterror.StatusClientClosedRequest {
+			row.Failed = 1
+		}
 	} else if record.TTFT > 0 && record.Latency > record.TTFT {
 		row.FirstCount = 1
 		row.FirstMs = record.TTFT.Milliseconds()
