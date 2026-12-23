@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/clienterror"
 	coreusage "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/usage"
 )
 
@@ -201,9 +202,11 @@ func TestRecorder(t *testing.T) {
 	recorder{}.HandleUsage(context.Background(), record)
 	record.Failed, record.Detail, record.ResponseHeaders = true, coreusage.Detail{}, nil
 	recorder{}.HandleUsage(context.Background(), record)
+	record.Fail.StatusCode = clienterror.StatusClientClosedRequest
+	recorder{}.HandleUsage(context.Background(), record)
 
 	rows, limits := query(t, Current(), time.Now().Add(-2*time.Hour), time.Now().Add(time.Minute))
-	want := Counts{Requests: 2, Failed: 1, Input: 100, CacheRead: 900, CacheWrite: 50, CacheWriteLong: 30, Output: 40, FirstMs: 1000, FirstCount: 1, FirstOutput: 40, StreamMs: 4000}
+	want := Counts{Requests: 3, Failed: 1, Input: 100, CacheRead: 900, CacheWrite: 50, CacheWriteLong: 30, Output: 40, FirstMs: 1000, FirstCount: 1, FirstOutput: 40, StreamMs: 4000}
 	if len(rows) != 1 || rows[0].Counts != want {
 		t.Fatalf("got %+v, want %+v", rows, want)
 	}
