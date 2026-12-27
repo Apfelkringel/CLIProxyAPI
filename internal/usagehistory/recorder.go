@@ -92,7 +92,8 @@ func rowFromRecord(at time.Time, record coreusage.Record, userAgent string) Row 
 		if record.Fail.StatusCode != clienterror.StatusClientClosedRequest {
 			row.Failed = 1
 		}
-	} else if record.TTFT > 0 && record.Latency > record.TTFT {
+	} else if record.Stream && record.TTFT > 0 && record.Latency > record.TTFT {
+		// A response sent in one piece has its first byte only when it is finished.
 		row.FirstCount = 1
 		row.FirstMs = record.TTFT.Milliseconds()
 		row.FirstOutput = tokens.Output.TotalTokens
