@@ -196,7 +196,7 @@ func TestRecorder(t *testing.T) {
 	headers.Set("anthropic-ratelimit-unified-7d-reset", "1798365600")
 	record := coreusage.Record{
 		Provider: "claude", Model: "claude-opus-5-6", AuthIndex: "x", APIKey: "secret-key", Source: "someone@example.com",
-		RequestedAt: time.Now(), Latency: 5 * time.Second, TTFT: time.Second, ResponseHeaders: headers,
+		RequestedAt: time.Now(), Stream: true, Latency: 5 * time.Second, TTFT: time.Second, ResponseHeaders: headers,
 		Detail: coreusage.Detail{InputTokens: 100, OutputTokens: 40, CacheReadTokens: 900, CacheCreationTokens: 50, CacheCreation1hTokens: &long},
 	}
 	recorder{}.HandleUsage(context.Background(), record)
@@ -204,9 +204,12 @@ func TestRecorder(t *testing.T) {
 	recorder{}.HandleUsage(context.Background(), record)
 	record.Fail.StatusCode = clienterror.StatusClientClosedRequest
 	recorder{}.HandleUsage(context.Background(), record)
+	// Counts as a request, but says nothing about the speed.
+	record.Failed, record.Stream = false, false
+	recorder{}.HandleUsage(context.Background(), record)
 
 	rows, limits := query(t, Current(), time.Now().Add(-2*time.Hour), time.Now().Add(time.Minute))
-	want := Counts{Requests: 3, Failed: 1, Input: 100, CacheRead: 900, CacheWrite: 50, CacheWriteLong: 30, Output: 40, FirstMs: 1000, FirstCount: 1, FirstOutput: 40, StreamMs: 4000}
+	want := Counts{Requests: 4, Failed: 1, Input: 100, CacheRead: 900, CacheWrite: 50, CacheWriteLong: 30, Output: 40, FirstMs: 1000, FirstCount: 1, FirstOutput: 40, StreamMs: 4000}
 	if len(rows) != 1 || rows[0].Counts != want {
 		t.Fatalf("got %+v, want %+v", rows, want)
 	}
