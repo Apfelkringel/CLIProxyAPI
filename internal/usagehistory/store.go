@@ -42,6 +42,9 @@ type Key struct {
 	Auth     string `json:"a,omitempty"`
 	Model    string `json:"m"`
 	Client   string `json:"c,omitempty"`
+	// PromptOver is the largest of promptSizes that each prompt exceeded, or 0.
+	// Providers charge the whole request more from some of these sizes on.
+	PromptOver int64 `json:"l,omitempty"`
 }
 
 // Counts are additive. The input buckets do not overlap; Output includes
@@ -423,7 +426,7 @@ func (k Key) less(o Key) bool {
 			return pair[0] < pair[1]
 		}
 	}
-	return false
+	return k.PromptOver < o.PromptOver
 }
 
 func (s *Store) names() ([]string, error) {

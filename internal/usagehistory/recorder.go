@@ -84,6 +84,7 @@ func rowFromRecord(at time.Time, record coreusage.Record, userAgent string) Row 
 			Reasoning:  tokens.Output.ReasoningTokens,
 		},
 	}
+	row.PromptOver = promptOver(row.Input + row.CacheRead + row.CacheWrite)
 	if long := record.Detail.CacheCreation1hTokens; long != nil {
 		row.CacheWriteLong = min(max(*long, 0), row.CacheWrite)
 	}
@@ -100,6 +101,19 @@ func rowFromRecord(at time.Time, record coreusage.Record, userAgent string) Row 
 		row.StreamMs = (record.Latency - record.TTFT).Milliseconds()
 	}
 	return row
+}
+
+// promptSizes are the prompt lengths from which providers charge more, ascending.
+var promptSizes = [...]int64{100_000, 200_000, 272_000, 512_000}
+
+func promptOver(tokens int64) int64 {
+	var over int64
+	for _, size := range promptSizes {
+		if tokens > size {
+			over = size
+		}
+	}
+	return over
 }
 
 func orUnknown(value string) string {

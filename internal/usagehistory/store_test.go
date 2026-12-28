@@ -229,6 +229,31 @@ func TestRecorder(t *testing.T) {
 	}
 }
 
+// Some providers charge the whole request more once its prompt is long.
+func TestLongPromptsKeepTheirOwnRow(t *testing.T) {
+	store := open(t, t.TempDir())
+	for _, detail := range []coreusage.Detail{
+		{InputTokens: 1000, CacheReadTokens: 99_000, OutputTokens: 5000},
+		{InputTokens: 1001, CacheReadTokens: 90_000, CacheCreationTokens: 9000},
+		{InputTokens: 600_000},
+	} {
+		record := coreusage.Record{Provider: "claude", Model: "claude-haiku-5-5", Detail: detail}
+		store.Add(rowFromRecord(day, record, ""))
+	}
+	if err := store.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := query(t, store, day, day.Add(time.Hour))
+	if len(rows) != 3 {
+		t.Fatalf("got %+v, want three rows", rows)
+	}
+	for i, want := range []int64{0, 100_000, 512_000} {
+		if rows[i].PromptOver != want || rows[i].Requests != 1 {
+			t.Fatalf("row %d: got %+v, want over %d", i, rows[i], want)
+		}
+	}
+}
+
 func TestCodexLimits(t *testing.T) {
 	headers := http.Header{}
 	headers.Set("x-codex-primary-used-percent", "17")
